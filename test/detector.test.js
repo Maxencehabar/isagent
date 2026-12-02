@@ -18,6 +18,21 @@ test("clean page: verdict none, no signals", async () => {
   await page.close();
 });
 
+test("globals of the Phantom wallet extension are not automation artifacts", async () => {
+  const page = await ctx.browser.newPage();
+  await page.evaluateOnNewDocument(() => {
+    window._phantomHideProvidersArray = [];
+    window.phantom = {};
+  });
+  await page.goto(`${ctx.base}/demo/index.html`, { waitUntil: "load" });
+  await h.sleep(300);
+  const r = await h.report(page);
+  // the test browser itself is automation, so navigator.webdriver is expected here
+  const artifacts = (r.details["automation-globals"] || []).flatMap((d) => d.artifacts);
+  assert.deepEqual(artifacts.filter((a) => /phantom/i.test(a)), [], j(r));
+  await page.close();
+});
+
 test("automation globals (navigator.webdriver, ChromeDriver cdc_ vars) are reported", async () => {
   const { page } = await h.open(ctx, "demo/index.html", "");
   await page.evaluate(() => {
@@ -152,6 +167,50 @@ test("CDP insertText raises insert-text", async () => {
   const r = await h.report(page);
   assert.ok(r.signals["insert-text"] >= 1, j(r));
   await page.close();
+});
+
+// Replaces the Keyboard Map API so the tests do not depend on the machine's own layout.
+const fakeLayout = (page, name) =>
+  page.evaluateOnNewDocument((name) => {
+    const letters = "abcdefghijklmnopqrstuvwxyz";
+    const map = new Map([...letters].map((c) => ["Key" + c.toUpperCase(), c]));
+    if (name === "azerty") [["KeyQ", "a"], ["KeyA", "q"], ["KeyW", "z"], ["KeyZ", "w"]].forEach(([k, v]) => map.set(k, v));
+    Object.defineProperty(navigator, "keyboard", { configurable: true, value: { getLayoutMap: async () => map } });
+  }, name);
+
+test("CDP typing with US key codes on an AZERTY device raises layout-mismatch", async () => {
+  const page = await ctx.browser.newPage();
+  await fakeLayout(page, "azerty");
+  await page.goto(`${ctx.base}/demo/index.html?environment=0`, { waitUntil: "load" });
+  const cdp = await page.createCDPSession();
+  await page.focus("#bio");
+  await h.cdpType(cdp, "aqua wizard");
+  await h.sleep(200);
+  const r = await h.report(page);
+  assert.equal(r.signals["layout-mismatch"], 1, j(r));
+  await page.close();
+});
+
+test("typing that matches the device layout never raises layout-mismatch (US and AZERTY)", async () => {
+  for (const name of ["us", "azerty"]) {
+    const page = await ctx.browser.newPage();
+    await fakeLayout(page, name);
+    await page.goto(`${ctx.base}/demo/index.html?environment=0`, { waitUntil: "load" });
+    const cdp = await page.createCDPSession();
+    await page.focus("#bio");
+    const codeFor = { a: name === "azerty" ? "KeyQ" : "KeyA", q: name === "azerty" ? "KeyA" : "KeyQ", z: name === "azerty" ? "KeyW" : "KeyZ" };
+    for (const ch of "aqzaqz") {
+      const k = { key: ch, code: codeFor[ch], windowsVirtualKeyCode: ch.toUpperCase().charCodeAt(0) };
+      await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", ...k, text: ch, unmodifiedText: ch });
+      await h.sleep(70 + Math.random() * 40);
+      await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...k });
+      await h.sleep(60 + Math.random() * 60);
+    }
+    await h.sleep(200);
+    const r = await h.report(page);
+    assert.deepEqual(r.signals, {}, name + " " + j(r));
+    await page.close();
+  }
 });
 
 test("human-paced typing is not flagged", async () => {

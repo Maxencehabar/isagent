@@ -23,7 +23,7 @@ So timing and key codes only catch agents that do not try to hide. I also tried 
 
 These results cover typing and clicks alone, on a simulated AZERTY layout. The detector has other signals, such as Claude's overlay. `bench/index.html` records what a page can see while a real agent drives it.
 
-The rest of this README is the original one.
+The rest of this README is the original one, plus the new signal and its option.
 
 ---
 

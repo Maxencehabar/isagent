@@ -122,6 +122,7 @@ window.addEventListener("isagent:detect", (e) => console.log(e.detail.report));
 | `agent-marker` | other agents | 0.9 | DOM markers publicly reported for ChatGPT agent, Browser Use and Playwright (not verified by this project). |
 | `automation-globals` | generic | 0.9 | `navigator.webdriver`, ChromeDriver `cdc_` variables, Playwright/Selenium/Puppeteer globals. |
 | `synthetic-typing` | generic | 0.85 | Keys held for ~0 ms with no gap, from CDP `Input.dispatchKeyEvent`. Two keys are enough. |
+| `layout-mismatch` | generic | 0.8 | Letters typed with US key codes although the device's layout differs (Keyboard Map API, Chromium only). |
 | `teleport-click` | generic | 0.6 | The pointer appeared on the target in one jump, then pressed and released within milliseconds. |
 | `synthetic-fill` | generic | 0.4 | Value changed through script-dispatched events with no recent user input. |
 | `insert-text` | generic | 0.35 | Text inserted with no key press, paste or IME composition (CDP `Input.insertText`). |
@@ -159,7 +160,7 @@ Run `npm run canary` with the extension installed to check a newer version.
 | `formField` | `null` | Name of the field added to every `FormData` built from a form |
 | `threshold` | `0.85` | Score at which `verdict` becomes `"agent"` |
 | `onSignal(signal, report)`, `onDetect(report)`, `onFieldFill(fill)`, `onActiveChange(active)` | — | Callbacks |
-| `overlay`, `markers`, `favicon`, `forms`, `keyboard`, `mouse`, `environment` | `true` | Turn individual watchers off |
+| `overlay`, `markers`, `favicon`, `forms`, `keyboard`, `layout`, `mouse`, `environment` | `true` | Turn individual watchers off |
 | `frames` | `true` | Watch same-origin iframes |
 | `probeShadowRoot` | `true` | Confirm the closed shadow root with `attachShadow()`. Only runs on empty, attribute-less `display:contents` divs, and leaves a `<slot>` so their children still render. |
 | `sentinel` | `false` | Add a hidden `<template>` after the overlay to see every indicator rebuild |

@@ -1,6 +1,6 @@
 export type SignalName =
   | "overlay-host" | "overlay-active" | "overlay-activity" | "legacy-marker" | "tab-icon" | "form-input"
-  | "agent-marker" | "automation-globals" | "synthetic-typing" | "teleport-click" | "synthetic-fill"
+  | "agent-marker" | "automation-globals" | "synthetic-typing" | "layout-mismatch" | "teleport-click" | "synthetic-fill"
   | "insert-text" | "programmatic-click" | "unexplained-value" | "centered-clicks";
 
 export type FillMethod =
@@ -66,6 +66,7 @@ export interface Options {
   favicon?: boolean;
   forms?: boolean;
   keyboard?: boolean;
+  layout?: boolean;
   mouse?: boolean;
   environment?: boolean;
   /** Also watch same-origin iframes. Default true */

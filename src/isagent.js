@@ -62,6 +62,11 @@
       agent: null,
       description: "Keystrokes held for ~0 ms with no gap between keys (CDP Input.dispatchKeyEvent)",
     },
+    "layout-mismatch": {
+      weight: 0.8,
+      agent: null,
+      description: "Typed letters carry key codes of a US keyboard although the device's layout differs (CDP Input.dispatchKeyEvent)",
+    },
     "teleport-click": {
       weight: 0.6,
       agent: null,
@@ -114,7 +119,7 @@
     ["data-browser-use-coordinate-highlight", "browser-use"],
   ];
   var AUTOMATION_GLOBAL =
-    /^(\$?cdc_|\$?wdc_|__(playwright|pw[A-Z_]|puppeteer|selenium|webdriver|driver_|fxdriver|nightmare|lastWatir)|_[Ss]elenium|callSelenium|calledSelenium|_phantom|callPhantom|domAutomation)/;
+    /^(\$?cdc_|\$?wdc_|__(playwright|pw[A-Z_]|puppeteer|selenium|webdriver|driver_|fxdriver|nightmare|lastWatir)|_[Ss]elenium|callSelenium|calledSelenium|domAutomation)|^(_phantom|callPhantom)$/;
 
   var DEFAULTS = {
     threshold: 0.85,
@@ -123,6 +128,7 @@
     favicon: true,
     forms: true,
     keyboard: true,
+    layout: true,
     mouse: true,
     environment: true,
     frames: true,
@@ -671,8 +677,41 @@
       composing = false;
     });
 
+    // The physical layout of this device, where the browser exposes it (Chromium, top-level
+    // secure pages). Agents that type through CDP send US key codes whatever the layout is.
+    var layout = null;
+    var mismatches = 0;
+    var mismatchSent = false;
+    var loadLayout = function (then) {
+      try {
+        win.navigator.keyboard.getLayoutMap().then(function (map) {
+          layout = map;
+          if (then) then();
+        }, function () {});
+      } catch (err) {}
+    };
+    if (o.layout) loadLayout();
+    var contradictsLayout = function (e) {
+      if (!layout || e.ctrlKey || e.altKey || e.metaKey || composing || e.isComposing) return false;
+      if (!/^Key[A-Z]$/.test(e.code) || !/^[a-zA-Z]$/.test(e.key)) return false;
+      var expected = layout.get(e.code);
+      return /^[a-z]$/.test(expected || "") && expected !== e.key.toLowerCase();
+    };
+
     this._listen(win, "keydown", function (e) {
       if (!e.isTrusted || e.repeat) return;
+      if (!mismatchSent && contradictsLayout(e)) {
+        var target = origin(e);
+        var key = e.key;
+        var code = e.code;
+        // The user may have switched layouts since the map was read: read it again before deciding.
+        loadLayout(function () {
+          if (mismatchSent || !contradictsLayout({ key: key, code: code })) return;
+          if (++mismatches < 2) return;
+          mismatchSent = true;
+          self._signal("layout-mismatch", { key: key, code: code, layoutKey: layout.get(code), field: describe(target) });
+        });
+      }
       var t = stamp(e);
       lastKeydown = t;
       down[e.code || e.key] = { t: t, gap: t - lastUp, target: origin(e) };

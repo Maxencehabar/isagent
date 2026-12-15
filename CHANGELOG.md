@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Fix: the Phantom wallet extension (`window._phantomHideProvidersArray`) is no longer mistaken for PhantomJS.
+- New signal `layout-mismatch`: letters typed with US key codes although the device's layout differs. Turn it off with `layout: false`.
+
 ## 1.0.0 — 2026-11-20
 
 First stable release.

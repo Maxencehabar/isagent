@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>isagent live bench</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23246'/%3E%3C/svg%3E">
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 720px; margin: 24px auto; padding: 0 16px; }
+  label { display: block; margin: 14px 0 4px; }
+  input[type=text], input[type=email], input[type=date], textarea, select { width: 100%; padding: 8px; font: inherit; box-sizing: border-box; }
+  button { padding: 10px 18px; font: inherit; margin: 16px 8px 0 0; }
+  #status { position: sticky; top: 0; background: #f4f4f4; padding: 6px 10px; font: 13px ui-monospace, monospace; white-space: pre-wrap; }
+  .filler { height: 1800px; background: linear-gradient(#fff, #dde); margin-top: 24px; }
+</style>
+</head>
+<body>
+<div id="status">starting…</div>
+<h1>isagent live bench</h1>
+<p>Drive this page with an agent (or by hand for a human baseline). Everything the page can observe is recorded.</p>
+<form id="form" action="javascript:void 0">
+  <label for="name">Full name</label><input id="name" name="name" type="text" autocomplete="off">
+  <label for="email">Email</label><input id="email" name="email" type="email" autocomplete="off">
+  <label for="message">Message</label><textarea id="message" name="message" rows="3"></textarea>
+  <label for="plan">Plan</label>
+  <select id="plan" name="plan"><option value="">Choose…</option><option value="free">Free</option><option value="pro">Pro</option><option value="team">Team</option></select>
+  <label for="date">Start date</label><input id="date" name="date" type="date">
+  <label><input id="terms" name="terms" type="checkbox"> I accept the terms</label>
+  <button id="submit" type="submit">Send</button>
+  <button id="other" type="button">Another button</button>
+</form>
+<div class="filler"></div>
+<p id="bottom">Bottom of the page. <a id="link" href="#top">Back to top</a></p>
+
+<script src="../src/isagent.js"></script>
+<script>
+(function () {
+  var params = new URLSearchParams(location.search);
+  var run = params.get("run") || "run-" + Date.now();
+  var queue = [];
+  var counts = {};
+  function push(rec) { rec.t = Math.round(performance.now() * 10) / 10; queue.push(rec); }
+  function flush() {
+    if (!queue.length) return;
+    var body = queue.map(function (r) { return JSON.stringify(r); }).join("\n") + "\n";
+    queue = [];
+    fetch("/bench/log?run=" + encodeURIComponent(run), { method: "POST", body: body, keepalive: true }).catch(function () {});
+  }
+  setInterval(flush, 400);
+  addEventListener("pagehide", flush);
+
+  function desc(el) {
+    if (!el || !el.tagName) return el === window ? "window" : el === document ? "document" : null;
+    return el.tagName.toLowerCase() + (el.id ? "#" + el.id : "");
+  }
+  function r1(n) { return typeof n === "number" ? Math.round(n * 10) / 10 : n; }
+
+  var MOUSE = ["pointermove", "pointerdown", "pointerup", "pointerover", "mousemove", "mousedown", "mouseup", "click", "dblclick", "contextmenu", "auxclick"];
+  var KEYS = ["keydown", "keypress", "keyup"];
+  var OTHER = ["wheel", "beforeinput", "input", "change", "focusin", "focusout", "submit", "paste", "compositionstart", "selectionchange", "touchstart", "touchend"];
+  var layout = null;
+  if (navigator.keyboard && navigator.keyboard.getLayoutMap) navigator.keyboard.getLayoutMap().then(function (m) { layout = m; push({ k: "layout", KeyQ: m.get("KeyQ"), KeyA: m.get("KeyA"), Digit2: m.get("Digit2") }); }, function () {});
+  function record(e) {
+    counts[e.type] = (counts[e.type] || 0) + 1;
+    var rec = { k: "ev", type: e.type, ts: r1(e.timeStamp), trusted: e.isTrusted, target: desc(e.target), composed: e.composed };
+    if (e.sourceCapabilities !== undefined) rec.srcCap = e.sourceCapabilities === null ? null : { touch: e.sourceCapabilities.firesTouchEvents };
+    if ("clientX" in e) {
+      rec.cx = r1(e.clientX); rec.cy = r1(e.clientY); rec.sx = r1(e.screenX); rec.sy = r1(e.screenY);
+      rec.mvx = r1(e.movementX); rec.mvy = r1(e.movementY); rec.ox = r1(e.offsetX); rec.oy = r1(e.offsetY);
+      rec.button = e.button; rec.buttons = e.buttons; rec.detail = e.detail;
+      rec.winX = window.screenX; rec.winY = window.screenY; rec.chromeH = window.outerHeight - window.innerHeight;
+      var el = e.target && e.target.getBoundingClientRect ? e.target.getBoundingClientRect() : null;
+      if (el && e.type !== "mousemove" && e.type !== "pointermove") rec.rect = [r1(el.left), r1(el.top), r1(el.width), r1(el.height)];
+    }
+    if ("pointerType" in e) {
+      rec.ptype = e.pointerType; rec.pid = e.pointerId; rec.pressure = e.pressure; rec.pw = r1(e.width); rec.ph = r1(e.height);
+      rec.tiltX = e.tiltX; rec.primary = e.isPrimary;
+      if (e.type === "pointermove" && e.getCoalescedEvents) rec.coalesced = e.getCoalescedEvents().length;
+    }
+    if ("key" in e && e.type.indexOf("key") === 0) { rec.key = e.key; rec.code = e.code; rec.keyCode = e.keyCode; rec.repeat = e.repeat; rec.loc = e.location; rec.shift = e.shiftKey; rec.alt = e.altKey; rec.caps = e.getModifierState("CapsLock"); rec.layoutKey = layout ? layout.get(e.code) : undefined; }
+    if (e.type === "wheel") { rec.dx = r1(e.deltaX); rec.dy = r1(e.deltaY); rec.dmode = e.deltaMode; rec.wdy = e.wheelDeltaY; }
+    if ("inputType" in e) { rec.inputType = e.inputType; rec.data = e.data; rec.composing = e.isComposing; }
+    push(rec);
+  }
+  MOUSE.concat(KEYS, OTHER).forEach(function (t) { document.addEventListener(t, record, true); });
+  ["focus", "blur", "resize", "pageshow"].forEach(function (t) { addEventListener(t, function (e) { push({ k: "ev", type: "window:" + t, ts: r1(e.timeStamp), trusted: e.isTrusted }); }); });
+  document.addEventListener("visibilitychange", function () { push({ k: "ev", type: "visibilitychange", state: document.visibilityState }); });
+  var lastScroll = 0;
+  addEventListener("scroll", function (e) { counts.scroll = (counts.scroll || 0) + 1; push({ k: "ev", type: "scroll", ts: r1(e.timeStamp), y: Math.round(scrollY), dy: Math.round(scrollY - lastScroll) }); lastScroll = scrollY; }, true);
+
+  // DOM mutations on <html>/<head>/<body> children only: what an extension adds to the page.
+  new MutationObserver(function (list) {
+    list.forEach(function (m) {
+      [].forEach.call(m.addedNodes, function (n) {
+        if (n.nodeType !== 1) return;
+        var attach = null;
+        try { n.attachShadow({ mode: "open" }); attach = "ok"; } catch (err) { attach = err.name; }
+        push({ k: "dom", op: "add", parent: desc(m.target), node: desc(n), attrs: n.getAttributeNames(), attachShadow: n.tagName === "DIV" && !n.getAttributeNames().length ? attach : undefined, last: n === n.parentNode.lastElementChild, rel: n.rel, href: n.href ? String(n.href).slice(0, 80) : undefined });
+      });
+      [].forEach.call(m.removedNodes, function (n) { if (n.nodeType === 1) push({ k: "dom", op: "remove", parent: desc(m.target), node: desc(n) }); });
+      if (m.type === "attributes") push({ k: "dom", op: "attr", node: desc(m.target), attr: m.attributeName, value: String(m.target.getAttribute(m.attributeName)).slice(0, 80) });
+    });
+  }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["href", "rel", "style", "class"] });
+
+  // Probes that do not depend on input events.
+  var ext = null;
+  fetch("/bench/ext.json").then(function (r) { return r.json(); }).then(function (j) { ext = j; push({ k: "ext-info", ext: j }); });
+  function probeExtension() {
+    if (!ext || !ext.installed) return Promise.resolve(null);
+    return Promise.all(ext.files.map(function (f) {
+      var t0 = performance.now();
+      return fetch("chrome-extension://" + ext.id + "/" + f).then(function (r) { return { f: f, ok: r.ok, ms: r1(performance.now() - t0) }; }, function () { return { f: f, ok: false, ms: r1(performance.now() - t0) }; });
+    }));
+  }
+  function probeConsole() {
+    // Classic check for an attached CDP client with the Runtime domain enabled: the console
+    // serialises its arguments for the client, which runs getters the page planted.
+    var hits = { stack: 0, id: 0, toString: 0 };
+    var err = new Error("x");
+    Object.defineProperty(err, "stack", { get: function () { hits.stack++; return ""; } });
+    var div = document.createElement("div");
+    Object.defineProperty(div, "id", { get: function () { hits.id++; return "x"; } });
+    var obj = { toString: function () { hits.toString++; return "x"; } };
+    try { console.debug(err); console.debug(div); console.debug("%s", obj); } catch (e) {}
+    return hits;
+  }
+  var detector = new isagent.Detector({ sentinel: true, onSignal: function (s) { push({ k: "signal", name: s.name, agent: s.agent, weight: s.weight, field: s.field || undefined, detail: s.detail || undefined }); } }).start();
+  var lastState = "";
+  function probe(label) {
+    return probeExtension().then(function (extFiles) {
+      var rep = detector.report();
+      var icons = [].map.call(document.querySelectorAll("link[rel~=icon]"), function (l) { return String(l.href).slice(0, 60); });
+      var last = document.body.lastElementChild;
+      var state = {
+        k: "probe", label: label || undefined,
+        hasFocus: document.hasFocus(), visibility: document.visibilityState, webdriver: navigator.webdriver,
+        consoleHits: probeConsole(), extFiles: extFiles, icons: icons, title: document.title,
+        bodyLast: desc(last) + "[" + last.getAttributeNames().join(",") + "]",
+        verdict: rep.verdict, agent: rep.agent, score: rep.score, active: rep.active,
+        signals: rep.signals.map(function (s) { return s.name + (s.count > 1 ? "×" + s.count : ""); }), counts: counts,
+      };
+      var key = JSON.stringify([state.hasFocus, state.visibility, state.consoleHits, state.extFiles && state.extFiles.map(function (x) { return x.ok; }), state.icons, state.bodyLast, state.verdict, state.score, state.active, state.signals]);
+      if (label || key !== lastState) { lastState = key; push(state); }
+      document.getElementById("status").textContent = "run " + run + " · verdict " + rep.verdict + " (" + rep.score + ") · agent " + rep.agent + " · active " + rep.active + "\n" + state.signals.join(", ");
+      return state;
+    });
+  }
+  setInterval(probe, 500);
+  window.bench = {
+    run: run,
+    mark: function (label) { push({ k: "mark", label: label }); return probe(label).then(function (s) { flush(); return { verdict: s.verdict, score: s.score, agent: s.agent, signals: s.signals }; }); },
+  };
+  push({ k: "start", run: run, ua: navigator.userAgent, dpr: devicePixelRatio, inner: [innerWidth, innerHeight], outer: [outerWidth, outerHeight], win: [screenX, screenY] });
+})();
+</script>
+</body>
+</html>

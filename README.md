@@ -1,5 +1,32 @@
 # isagent
 
+> **This is a fork.** The project is by [ilslaoaycd](https://github.com/ilslaoaycd/isagent). I use it to find where the detector is wrong.
+
+## What this fork adds
+
+**A false positive, fixed.** Visitors with the Phantom crypto wallet installed were reported as `agent` on a clean page. The detector matched any global starting with `_phantom`, meant for PhantomJS, and the wallet defines `window._phantomHideProvidersArray`.
+
+**A new signal, `layout-mismatch`.** Claude in Chrome sends the key codes of a US keyboard, even on a French AZERTY one. When the browser exposes the real layout, the two disagree. It still works when the agent types at human speed, which hides it from the timing signal.
+
+**A test of how the detector fails.** `node bench/redteam.js` replays input that looks more and more human, and prints what is still detected:
+
+| Input | Verdict | Signals |
+|---|---|---|
+| Typing at machine speed, US key codes | `agent` (0.97) | `layout-mismatch`, `synthetic-typing` |
+| Typing at human speed, US key codes | `suspected` (0.8) | `layout-mismatch` |
+| Typing at human speed, right key codes | `none` | |
+| Click with no pointer movement | `suspected` (0.6) | `teleport-click` |
+| Click after a straight pointer trail | `none` | |
+| Click after a curved pointer trail | `none` | |
+
+So timing and key codes only catch agents that do not try to hide. I also tried flagging straight pointer trails and dropped the idea: it would have flagged 15 to 29 of the 277 windows of a real trackpad session.
+
+These results cover typing and clicks alone, on a simulated AZERTY layout. The detector has other signals, such as Claude's overlay. `bench/index.html` records what a page can see while a real agent drives it.
+
+The rest of this README is the original one, plus the new signal and its option.
+
+---
+
 **Like [`isbot`](https://github.com/omrilotan/isbot), but for AI browser agents.** Know when Claude in Chrome or another agent is using your website, and which form fields it filled.
 
 [![CI](https://github.com/ilslaoaycd/isagent/actions/workflows/ci.yml/badge.svg)](https://github.com/ilslaoaycd/isagent/actions/workflows/ci.yml)
@@ -122,6 +149,7 @@ window.addEventListener("isagent:detect", (e) => console.log(e.detail.report));
 | `agent-marker` | other agents | 0.9 | DOM markers publicly reported for ChatGPT agent, Browser Use and Playwright (not verified by this project). |
 | `automation-globals` | generic | 0.9 | `navigator.webdriver`, ChromeDriver `cdc_` variables, Playwright/Selenium/Puppeteer globals. |
 | `synthetic-typing` | generic | 0.85 | Keys held for ~0 ms with no gap, from CDP `Input.dispatchKeyEvent`. Two keys are enough. |
+| `layout-mismatch` | generic | 0.8 | Letters typed with US key codes although the device's layout differs (Keyboard Map API, Chromium only). |
 | `teleport-click` | generic | 0.6 | The pointer appeared on the target in one jump, then pressed and released within milliseconds. |
 | `synthetic-fill` | generic | 0.4 | Value changed through script-dispatched events with no recent user input. |
 | `insert-text` | generic | 0.35 | Text inserted with no key press, paste or IME composition (CDP `Input.insertText`). |
@@ -159,7 +187,7 @@ Run `npm run canary` with the extension installed to check a newer version.
 | `formField` | `null` | Name of the field added to every `FormData` built from a form |
 | `threshold` | `0.85` | Score at which `verdict` becomes `"agent"` |
 | `onSignal(signal, report)`, `onDetect(report)`, `onFieldFill(fill)`, `onActiveChange(active)` | — | Callbacks |
-| `overlay`, `markers`, `favicon`, `forms`, `keyboard`, `mouse`, `environment` | `true` | Turn individual watchers off |
+| `overlay`, `markers`, `favicon`, `forms`, `keyboard`, `layout`, `mouse`, `environment` | `true` | Turn individual watchers off |
 | `frames` | `true` | Watch same-origin iframes |
 | `probeShadowRoot` | `true` | Confirm the closed shadow root with `attachShadow()`. Only runs on empty, attribute-less `display:contents` divs, and leaves a `<slot>` so their children still render. |
 | `sentinel` | `false` | Add a hidden `<template>` after the overlay to see every indicator rebuild |
